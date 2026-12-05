@@ -4,7 +4,7 @@ const { createApi, VERSION } = require("./api");
 const { startServer, waitForUrl } = require("./server");
 const { launchBrowser, scanPage, renderLinks, mapPool, RESULT_VERSION } = require("./scan");
 const { discoverPages } = require("./discover");
-const { buildMarkdown, buildSkippedMarkdown } = require("./report");
+const { buildMarkdown, buildSkippedMarkdown, setsBaseline } = require("./report");
 const gh = require("./github");
 const { redactMessage } = require("./redact");
 
@@ -178,7 +178,19 @@ async function main() {
         `None of the ${scanned} pages could be scanned on ${config.baseUrl}, so nothing was compared. Check that the paths in pages exist.`,
       );
     }
-    gh.log(`Done: ${result.totals.new} new, ${result.totals.fixed} fixed, ${result.totals.existing} still open.`);
+    const count = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+    if (!result.hasBaseline) {
+      // Nothing to compare with yet, so there's no "new" or "fixed": say what was found.
+      gh.log(
+        `Done: ${count(result.totals.current, "issue", "issues")} found. ${
+          setsBaseline(run, result)
+            ? "This run is now the baseline that pull requests are compared with."
+            : "New issues are reported once a run on your baseline branch has finished."
+        }`,
+      );
+    } else {
+      gh.log(`Done: ${result.totals.new} new, ${result.totals.fixed} fixed, ${result.totals.existing} still open.`);
+    }
     return 0;
   } catch (error) {
     const message = String(error?.message || error);

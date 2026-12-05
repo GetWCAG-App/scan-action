@@ -220,3 +220,16 @@ test("hide-text leaves page text out of what's sent", () => {
   );
   assert.ok(!JSON.stringify(violations).includes("Anna"));
 });
+
+test("a run that sets the baseline says so instead of reporting zeros", () => {
+  const { buildMarkdown } = require("../src/report");
+  const result = {
+    hasBaseline: false, totals: { new: 0, fixed: 0, existing: 0, current: 4 }, newByImpact: {},
+    newIssues: [], fixedIssues: [], failedPages: [], unbaselinedPages: ["/", "/shop"], comparedPages: [],
+  };
+  const main = buildMarkdown({ run: { isBaseline: true, allowedPages: ["/", "/shop"] }, result, failed: false, failOn: "serious", context: {} });
+  assert.match(main, /baseline set, 4 issues found/);
+  assert.match(main, /This run is now the baseline/);
+  const pr = buildMarkdown({ run: { isBaseline: false, allowedPages: ["/"] }, result, failed: false, failOn: "serious", context: {} });
+  assert.match(pr, /baseline not set yet/);
+});

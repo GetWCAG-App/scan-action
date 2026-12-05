@@ -27,9 +27,22 @@ const safeUrl = (value) => (/^https:\/\/[^\s<>()]+$/.test(String(value ?? "")) ?
 
 const plural = (count, one, many) => `${count} ${count === 1 ? one : many}`;
 
-function headline(result, failed) {
+/**
+ * True when this run becomes the baseline: a run on the baseline branch where
+ * most pages could be checked (the same rule the GetWCAG backend uses).
+ */
+function setsBaseline(run, result) {
+  const pages = (run.allowedPages || []).length;
+  return Boolean(run.isBaseline) && pages > 0 && (result.failedPages || []).length / pages <= 0.5;
+}
+
+function headline(run, result, failed) {
   const { totals, newByImpact } = result;
-  if (!result.hasBaseline) return "GetWCAG: baseline not set yet";
+  if (!result.hasBaseline) {
+    return setsBaseline(run, result)
+      ? `GetWCAG: baseline set, ${plural(totals.current, "issue", "issues")} found`
+      : "GetWCAG: baseline not set yet";
+  }
   if (totals.new === 0) return "GetWCAG: no new accessibility issues";
   const worst = ["critical", "serious", "moderate", "minor"].find((impact) => newByImpact[impact] > 0);
   const detail = worst ? ` (${newByImpact[worst]} ${worst})` : "";
@@ -78,7 +91,7 @@ function discoveryLine(run, discovery) {
 function buildMarkdown({ run, result, failed, failOn, context, discovery = null }) {
   const lines = [MARKER];
   const icon = failed ? "❌" : result.totals.new > 0 ? "⚠️" : "✅";
-  lines.push(`### ${icon} ${headline(result, failed)}`, "");
+  lines.push(`### ${icon} ${headline(run, result, failed)}`, "");
 
   if (!result.hasBaseline) {
     lines.push(
@@ -86,7 +99,11 @@ function buildMarkdown({ run, result, failed, failOn, context, discovery = null 
         result.unbaselinedPages.length,
         "page",
         "pages",
-      )}. New issues are reported once a run on the default branch has finished, which sets the baseline.`,
+      )}. ${
+        setsBaseline(run, result)
+          ? "This run is now the baseline: pull requests are compared with it, and only new issues are reported."
+          : "New issues are reported once a run on your baseline branch has finished, which sets the baseline."
+      }`,
       "",
     );
   } else {
@@ -154,4 +171,4 @@ function buildSkippedMarkdown(run) {
   return lines.join("\n");
 }
 
-module.exports = { MARKER, buildMarkdown, buildSkippedMarkdown, text, code };
+module.exports = { MARKER, buildMarkdown, buildSkippedMarkdown, setsBaseline, text, code };
