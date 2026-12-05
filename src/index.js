@@ -138,6 +138,8 @@ async function main() {
       pages,
       actionVersion: `action/${VERSION}`,
       fingerprintVersion: RESULT_VERSION,
+      // 2 or more when someone clicked "Re-run jobs": then the pages are checked again.
+      attempt: Math.max(1, Number.parseInt(process.env.GITHUB_RUN_ATTEMPT || "1", 10) || 1),
     });
 
     if (run.skipped) {
@@ -153,7 +155,7 @@ async function main() {
       await scanAll(config, run, api, getBrowser);
       run = await api.completeRun(run.runId);
     } else {
-      gh.log("This commit was already checked. Showing that result.");
+      gh.log('This commit was already checked. Showing that result. Use "Re-run jobs" in GitHub to check it again.');
     }
 
     const result = run.result;
