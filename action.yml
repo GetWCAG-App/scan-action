@@ -1,0 +1,97 @@
+name: getWCAG accessibility check
+description: Scan your pages for WCAG issues on every pull request. Fails only on new issues.
+author: getWCAG
+branding:
+  icon: check-circle
+  color: blue
+
+inputs:
+  api-key:
+    description: Project CI key from getWCAG (Project settings > CI). Store it as a secret.
+    required: true
+  pages:
+    description: Page paths to check, one per line or comma separated, like "/, /pricing".
+    required: false
+    default: /
+  url:
+    description: Base URL to scan, like a staging or preview URL. Leave empty when you use start.
+    required: false
+    default: ""
+  start:
+    description: Command that starts your app on this machine, like "npm start". Runs in the background.
+    required: false
+    default: ""
+  wait-for:
+    description: URL to wait for before scanning when you use start. Also used as the base URL.
+    required: false
+    default: http://localhost:3000
+  wait-timeout:
+    description: Seconds to wait for the app to respond.
+    required: false
+    default: "120"
+  fail-on:
+    description: Fail the check on new issues at this level or higher. critical, serious, moderate, minor or none.
+    required: false
+    default: serious
+  headers:
+    description: Extra request headers, one "Name: value" per line, like a Vercel protection bypass. Sent only to the scanned site.
+    required: false
+    default: ""
+  comment:
+    description: Post the result as a pull request comment (needs pull-requests write permission).
+    required: false
+    default: "true"
+  fail-on-error:
+    description: Fail the check when getWCAG can't finish (for example the API is down). By default it only warns.
+    required: false
+    default: "false"
+  github-token:
+    description: Token for the pull request comment.
+    required: false
+    default: ${{ github.token }}
+  api-url:
+    description: getWCAG API URL.
+    required: false
+    default: https://api.getwcag.com
+
+outputs:
+  result:
+    description: passed, failed, skipped or error
+    value: ${{ steps.scan.outputs.result }}
+  run-id:
+    description: getWCAG CI run id
+    value: ${{ steps.scan.outputs.run-id }}
+  new-issues:
+    description: Number of new issues
+    value: ${{ steps.scan.outputs.new-issues }}
+  fixed-issues:
+    description: Number of fixed issues
+    value: ${{ steps.scan.outputs.fixed-issues }}
+
+runs:
+  using: composite
+  steps:
+    - name: Install getWCAG scanner
+      shell: bash
+      env:
+        PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: "1"
+      run: npm ci --prefix "$GITHUB_ACTION_PATH" --omit=dev --no-audit --no-fund --loglevel=error
+
+    - name: Check accessibility
+      id: scan
+      shell: bash
+      # Inputs go in through env, never into the script text, so they can't inject shell code.
+      env:
+        GETWCAG_API_KEY: ${{ inputs.api-key }}
+        GETWCAG_PAGES: ${{ inputs.pages }}
+        GETWCAG_URL: ${{ inputs.url }}
+        GETWCAG_START: ${{ inputs.start }}
+        GETWCAG_WAIT_FOR: ${{ inputs.wait-for }}
+        GETWCAG_WAIT_TIMEOUT: ${{ inputs.wait-timeout }}
+        GETWCAG_FAIL_ON: ${{ inputs.fail-on }}
+        GETWCAG_HEADERS: ${{ inputs.headers }}
+        GETWCAG_COMMENT: ${{ inputs.comment }}
+        GETWCAG_FAIL_ON_ERROR: ${{ inputs.fail-on-error }}
+        GETWCAG_GITHUB_TOKEN: ${{ inputs.github-token }}
+        GETWCAG_API_URL: ${{ inputs.api-url }}
+      run: node "$GITHUB_ACTION_PATH/src/index.js"
