@@ -1,5 +1,7 @@
 # getWCAG accessibility check
 
+> **Beta.** CI checks are new, and limits and features may still change. Tell us what works and what doesn't at [info@getwcag.com](mailto:info@getwcag.com?subject=CI%20checks%20feedback).
+
 Checks your pages for WCAG issues on every pull request and comments with what changed. It only fails on **new** issues, so existing ones never block your team.
 
 This is the pull request part of [getWCAG](https://getwcag.com), and it needs a getWCAG project. It stops new issues before they're merged. Scans of your whole live site, monitoring, manual testing, issue tracking and compliance reports stay in your getWCAG project, where every CI run is listed too.
@@ -18,6 +20,7 @@ on:
   pull_request:
   push:
     branches: [main]
+  workflow_dispatch: # lets you run it by hand from the Actions tab
 
 concurrency:
   group: getwcag-${{ github.ref }}
@@ -92,9 +95,28 @@ Pages behind a login can't be found this way. For those, use your Playwright tes
 
 - Pages are checked on your CI machine with the same rules as getWCAG. getWCAG's servers never visit your site.
 - Runs on your default branch (`main`, `master` or whatever your repository uses) become the **baseline**. Pull requests are compared with it, page by page. To use another branch, like `release`, change it in the project's **CI checks** tab. A run only becomes the baseline when most of its pages could be checked, so a broken build never does.
-- The first run has no baseline, so it only reports what it found. Merge to main once and comparisons start.
-- Re-running the same commit reuses the result and doesn't use another check from your plan.
+- The first run has no baseline, so it only reports what it found. Comparisons start once your baseline branch has been checked: after the next merge, or straight away by running the workflow by hand (see below).
+- Re-running a job checks the commit again and doesn't use another check from your plan.
 - Project admins can reset the baseline, or pick an earlier run on the baseline branch, in the project's **CI checks** tab.
+
+## Setting the baseline without a merge
+
+With `workflow_dispatch` in the workflow, open **Actions → Accessibility → Run workflow**, pick your baseline branch and run it. That run becomes the baseline. GitHub only shows the button when the workflow on your default branch includes `workflow_dispatch`.
+
+Running it by hand on any other branch only reports what it found. It never becomes the baseline, so a feature branch can't hide its own issues.
+
+### Optional: refresh the baseline on a schedule
+
+A safety net: if a run on your baseline branch failed or was skipped, the next scheduled run sets the baseline. Add a schedule next to the other triggers:
+
+```yaml
+on:
+  # ...
+  schedule:
+    - cron: "0 6 * * 1" # every Monday at 06:00 UTC
+```
+
+GitHub always runs schedules on your default branch, so this only refreshes the baseline when that's also your baseline branch. If that commit was already checked, the run reuses the result and doesn't use another check from your plan.
 
 ## Data and privacy
 
