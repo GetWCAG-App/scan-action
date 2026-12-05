@@ -22,7 +22,7 @@ inputs:
     required: false
     default: ""
   wait-for:
-    description: URL to wait for before scanning when you use start. Also used as the base URL.
+    description: URL to wait for before scanning when you use start. Can be a page. Pages are checked on its origin.
     required: false
     default: http://localhost:3000
   wait-timeout:

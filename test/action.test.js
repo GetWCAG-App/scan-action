@@ -30,6 +30,11 @@ test("config: url mode doesn't wait, localhost mode waits", () => {
   const localMode = readConfig({ GETWCAG_START: "npm start", GETWCAG_WAIT_FOR: "http://localhost:4000" });
   assert.equal(localMode.baseUrl, "http://localhost:4000");
   assert.equal(localMode.waitFor, "http://localhost:4000/");
+
+  // wait-for can be a page; pages are still from the site root, not under it.
+  const pageWait = readConfig({ GETWCAG_START: "npm start", GETWCAG_WAIT_FOR: "http://localhost:3000/en" });
+  assert.equal(pageWait.baseUrl, "http://localhost:3000");
+  assert.equal(pageWait.waitFor, "http://localhost:3000/en");
 });
 
 test("config: rejects bad values", () => {

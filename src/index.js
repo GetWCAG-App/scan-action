@@ -136,6 +136,12 @@ async function main() {
       );
       return 1;
     }
+    const scanned = run.allowedPages?.length ?? 0;
+    if (scanned > 0 && (result.failedPages?.length ?? 0) >= scanned) {
+      gh.warning(
+        `None of the ${scanned} pages could be scanned on ${config.baseUrl}, so nothing was compared. Check that the paths in pages exist.`,
+      );
+    }
     gh.log(`Done: ${result.totals.new} new, ${result.totals.fixed} fixed, ${result.totals.existing} still open.`);
     return 0;
   } catch (error) {

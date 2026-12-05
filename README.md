@@ -90,7 +90,7 @@ jobs:
 | `pages` | `/` | Paths to check, one per line or comma separated. |
 | `url` | | Base URL to scan. Leave empty to scan your app on this machine. |
 | `start` | | Command that starts your app, like `npm start`. |
-| `wait-for` | `http://localhost:3000` | URL to wait for, also the base URL when `url` is empty. |
+| `wait-for` | `http://localhost:3000` | URL to wait for before scanning. Can be a page, like `http://localhost:3000/en`. When `url` is empty, `pages` are checked on this address's origin. |
 | `wait-timeout` | `120` | Seconds to wait for the app. |
 | `fail-on` | `serious` | Fail on new issues at this level or worse: `critical`, `serious`, `moderate`, `minor` or `none`. |
 | `headers` | | Extra headers, one `Name: value` per line. Only sent to your site, never to third parties. |

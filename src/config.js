@@ -51,9 +51,13 @@ function readConfig(env = process.env) {
   const start = String(env.GETWCAG_START || "").trim();
   const rawUrl = String(env.GETWCAG_URL || "").trim();
   const waitFor = String(env.GETWCAG_WAIT_FOR || "http://localhost:3000").trim();
-  // With url: scan that site. Without it: scan wait-for (the app from start,
-  // or one an earlier step started) and wait for it to answer first.
-  const base = parseHttpUrl(rawUrl || waitFor, rawUrl ? "url" : "wait-for");
+  // With url: scan that site, keeping its path so sites under a sub path work.
+  // Without it: scan the app at wait-for (from start, or one an earlier step
+  // started). Only its origin is the base: wait-for can be a page like
+  // http://localhost:3000/en, and the paths in pages are from the site root.
+  const base = rawUrl
+    ? parseHttpUrl(rawUrl, "url")
+    : new URL(parseHttpUrl(waitFor, "wait-for").origin);
 
   const waitTimeout = Number(env.GETWCAG_WAIT_TIMEOUT || 120);
   if (!Number.isFinite(waitTimeout) || waitTimeout < 1 || waitTimeout > 1800) {
