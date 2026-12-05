@@ -2,9 +2,11 @@
 
 Checks your pages for WCAG issues on every pull request and comments with what changed. It only fails on **new** issues, so existing ones never block your team.
 
+This is the pull request part of [getWCAG](https://getwcag.com), and it needs a getWCAG project. It stops new issues before they're merged. Scans of your whole live site, monitoring, manual testing, issue tracking and compliance reports stay in your getWCAG project, where every CI run is listed too.
+
 ## Setup
 
-1. In getWCAG, open your project, go to **Settings > CI** and create a CI key.
+1. In getWCAG, open your project, go to **CI checks** and create a CI key.
 2. In GitHub, add it as a repository secret named `GETWCAG_API_KEY`.
 3. Add a workflow.
 
@@ -39,11 +41,10 @@ jobs:
           api-key: ${{ secrets.GETWCAG_API_KEY }}
           start: npm start
           wait-for: http://localhost:3000
-          pages: |
-            /
-            /pricing
-            /signup
+          pages: /checkout, /signup # optional: always check these
 ```
+
+That's all: the action finds your pages itself. See [How pages are chosen](#how-pages-are-chosen).
 
 ### You have a staging or preview URL
 
@@ -52,7 +53,6 @@ jobs:
         with:
           api-key: ${{ secrets.GETWCAG_API_KEY }}
           url: https://staging.example.com
-          pages: /, /pricing, /signup
 ```
 
 For Vercel previews, run on `deployment_status` and pass the preview URL and the bypass secret:
@@ -74,20 +74,56 @@ jobs:
             x-vercel-protection-bypass: ${{ secrets.VERCEL_AUTOMATION_BYPASS_SECRET }}
 ```
 
+## How pages are chosen
+
+You don't need to list your pages. On the copy of your site running in CI, the action:
+
+1. **Finds your pages** in your sitemap (`sitemap.xml`, the ones `robots.txt` names, WordPress sitemaps, gzipped sitemaps). Without one, it follows links from your home page, two levels deep. For apps that build their pages with JavaScript, it reads the links a real browser sees.
+2. **Groups them by kind of page.** `/product/oak-chair` and `/product/sofa` use the same template, so checking a couple of them finds the same problems as checking all of them. Top-level pages like `/pricing` are each their own kind.
+3. **Checks a few of each kind**, two by default, starting with your home page and the kinds with the most pages, up to your plan's pages per check. The same pages are picked every time, so pull requests are always compared on the same pages.
+
+It only makes plain page requests to your own site. It never follows links that sign out, delete or unsubscribe, and skips files like PDFs and images. When most pages have a language prefix (`/en`, `/sv`), it checks the main language only.
+
+Pin the pages that matter most with `pages`: they're always checked first. Leave pages out with `exclude`, or set `discover: false` to check only the pages you list.
+
+Pages behind a login can't be found this way. For those, use your Playwright tests with [@getwcag/playwright](https://www.npmjs.com/package/@getwcag/playwright).
+
 ## How it works
 
-- Pages are scanned on your CI machine with the same rules as getWCAG. Your site is never fetched by getWCAG's servers.
-- Only the issue list is sent to getWCAG (rule, impact, a short HTML snippet). No page content, cookies or screenshots.
-- Runs on your default branch become the **baseline**. Pull requests are compared with it, page by page.
+- Pages are checked on your CI machine with the same rules as getWCAG. getWCAG's servers never visit your site.
+- Runs on your default branch (`main`, `master` or whatever your repository uses) become the **baseline**. Pull requests are compared with it, page by page. To use another branch, like `release`, change it in the project's **CI checks** tab. A run only becomes the baseline when most of its pages could be checked, so a broken build never does.
 - The first run has no baseline, so it only reports what it found. Merge to main once and comparisons start.
 - Re-running the same commit reuses the result and doesn't use another check from your plan.
+- Project admins can reset the baseline, or pick an earlier run on the baseline branch, in the project's **CI checks** tab.
+
+## Data and privacy
+
+**What's sent to getWCAG**, for each page: its path, and for each failing accessibility rule a short snippet of the failing elements (at most 300 characters each), their CSS selectors and axe's explanation. getWCAG uses these to decide which issues are the same as before and stores the results.
+
+**Removed on your CI machine before anything is sent:**
+
+- Input values, query strings and fragments in links, `data-*` attributes, CSRF fields and anything named like a token, key, session or password.
+- Emails, long numbers (card, phone and account numbers), JWTs and other long tokens, wherever they appear.
+- With `hide-text: true`, all page text and free-text attributes like `title` and `aria-label`.
+
+getWCAG cleans the data again when it arrives, so nothing slips through from an older version of this action.
+
+**Never sent:** screenshots, full pages, cookies, storage, network traffic, environment variables or secrets.
+
+**Where it's stored and for how long:** encrypted in getWCAG's cloud database, visible only to members of your project. Results are deleted automatically after 90 days, or sooner if a project admin chooses 7, 30 or 60 days in the CI checks tab. The current baseline is kept until it's replaced. Pull request comments show the same cleaned snippets: on a public repository, anyone can read them.
+
+Changing `hide-text` changes what issues are matched on, so reset the baseline after you turn it on or off.
 
 ## Inputs
 
 | Input | Default | What it does |
 | --- | --- | --- |
 | `api-key` | | Project CI key. Required. |
-| `pages` | `/` | Paths to check, one per line or comma separated. |
+| `pages` | | Pages always checked, one per line or comma separated, like `/checkout, /signup`. |
+| `discover` | `true` | Find the other pages automatically. `false`: check only `pages` (or `/` if empty). |
+| `exclude` | | Paths never to check, like `/admin, /preview/*`. |
+| `per-template` | `2` | How many pages of each kind to check, 1 to 10. |
+| `hide-text` | `false` | Leave all page text out of what's sent and shown, for pages with personal data. |
 | `url` | | Base URL to scan. Leave empty to scan your app on this machine. |
 | `start` | | Command that starts your app, like `npm start`. |
 | `wait-for` | `http://localhost:3000` | URL to wait for before scanning. Can be a page, like `http://localhost:3000/en`. When `url` is empty, `pages` are checked on this address's origin. |
@@ -96,6 +132,7 @@ jobs:
 | `headers` | | Extra headers, one `Name: value` per line. Only sent to your site, never to third parties. |
 | `comment` | `true` | Comment on the pull request. Needs `pull-requests: write`. |
 | `fail-on-error` | `false` | Fail when getWCAG can't be reached. By default it only warns. |
+| `github-token` | `github.token` | Token for the pull request comment. |
 
 ## Outputs
 
@@ -105,11 +142,10 @@ jobs:
 
 Each plan includes a number of CI checks per month and pages per check. When you run out, the check is skipped with a warning. It never fails your build.
 
-## Releasing (getWCAG team)
+## Releasing
 
-`src/issueFingerprint.js` must match the scanner's `issueFingerprint.js` exactly. Pass the path to the scanner's copy:
+See [RELEASING.md](RELEASING.md).
 
-```
-npm run check-sync -- <path to the scanner's issueFingerprint.js>
-npm test
-```
+## License
+
+Source-available: you can read and run this action with your getWCAG account. See [LICENSE](LICENSE).

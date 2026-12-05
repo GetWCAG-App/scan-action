@@ -29,18 +29,27 @@ const plural = (count, one, many) => `${count} ${count === 1 ? one : many}`;
 
 function headline(result, failed) {
   const { totals, newByImpact } = result;
-  if (!result.hasBaseline) return "getWCAG: baseline not set yet";
-  if (totals.new === 0) return "getWCAG: no new accessibility issues";
+  if (!result.hasBaseline) return "GetWCAG: baseline not set yet";
+  if (totals.new === 0) return "GetWCAG: no new accessibility issues";
   const worst = ["critical", "serious", "moderate", "minor"].find((impact) => newByImpact[impact] > 0);
   const detail = worst ? ` (${newByImpact[worst]} ${worst})` : "";
-  return `getWCAG: ${plural(totals.new, "new accessibility issue", "new accessibility issues")}${detail}${
+  return `GetWCAG: ${plural(totals.new, "new accessibility issue", "new accessibility issues")}${detail}${
     failed ? "" : ", not blocking"
   }`;
 }
 
+/** How-to-fix guide on getWCAG for an axe rule id, else axe's own help page. */
+function guideUrl(issue) {
+  if (/^[a-z0-9-]{1,80}$/.test(issue.ruleId || "")) {
+    return `https://getwcag.com/en/accessibility-guide/${issue.ruleId}`;
+  }
+  return safeUrl(issue.helpUrl) ? issue.helpUrl : null;
+}
+
 function issueRow(issue) {
-  const title = safeUrl(issue.helpUrl)
-    ? `[${text(issue.help || issue.ruleId)}](${issue.helpUrl})`
+  const url = guideUrl(issue);
+  const title = url
+    ? `[${text(issue.help || issue.ruleId)}](${url})`
     : text(issue.help || issue.ruleId);
   const pages = issue.pages.map((page) => code(page, 40)).join(" ");
   return `| ${IMPACT_LABEL[issue.impact] || "Minor"} | ${title} | ${pages} | ${code(issue.html || issue.target)} |`;
@@ -50,7 +59,23 @@ function issueRow(issue) {
  * Markdown for the pull request comment and the job summary.
  * Everything that comes from the scanned site is escaped or put in code.
  */
-function buildMarkdown({ run, result, failed, failOn, context }) {
+/** One line on how the pages were chosen, when the action found them itself. */
+function discoveryLine(run, discovery) {
+  if (!discovery || discovery.source === "none") return null;
+  const checked = (run.allowedPages || []).length;
+  const names = { sitemap: "your sitemap", links: "links on your site", "rendered links": "links on your site" };
+  const from = [...new Set((discovery.sources || [discovery.source]).map((source) => names[source]).filter(Boolean))].join(
+    " and ",
+  );
+  const pinned = discovery.pinned ? `, including ${plural(discovery.pinned, "pinned page", "pinned pages")}` : "";
+  return `Checked ${checked} of ${discovery.found} pages found in ${from}: up to a few of each of ${plural(
+    discovery.templates,
+    "kind of page",
+    "kinds of page",
+  )}${pinned}.`;
+}
+
+function buildMarkdown({ run, result, failed, failOn, context, discovery = null }) {
   const lines = [MARKER];
   const icon = failed ? "❌" : result.totals.new > 0 ? "⚠️" : "✅";
   lines.push(`### ${icon} ${headline(result, failed)}`, "");
@@ -76,10 +101,13 @@ function buildMarkdown({ run, result, failed, failOn, context }) {
     );
   }
 
+  const pagesLine = discoveryLine(run, discovery);
+  if (pagesLine) lines.push(pagesLine, "");
+
   if (result.newIssues.length > 0) {
     lines.push("**New issues**", "", "| Impact | Issue | Pages | Element |", "| --- | --- | --- | --- |");
     result.newIssues.slice(0, MAX_ROWS).forEach((issue) => lines.push(issueRow(issue)));
-    if (result.totals.new > MAX_ROWS) lines.push("", `And ${result.totals.new - MAX_ROWS} more in getWCAG.`);
+    if (result.totals.new > MAX_ROWS) lines.push("", `And ${result.totals.new - MAX_ROWS} more in GetWCAG.`);
     lines.push("");
   }
 
@@ -105,14 +133,15 @@ function buildMarkdown({ run, result, failed, failOn, context }) {
       `Couldn't scan: ${result.failedPages.map((p) => `${code(p.path, 40)} (${text(p.error, 80)})`).join(", ")}`,
     );
   }
-  if (run.trimmedPages > 0) {
+  // With discovery, picking fewer pages than were found is expected and shown above.
+  if (run.trimmedPages > 0 && !discoveryLine(run, discovery)) {
     notes.push(`${plural(run.trimmedPages, "page was", "pages were")} left out to stay within the plan's pages per check.`);
   }
   notes.forEach((note) => lines.push(`- ${note}`));
   if (notes.length) lines.push("");
 
   const links = [];
-  if (safeUrl(run.appUrl)) links.push(`[Open in getWCAG](${run.appUrl})`);
+  if (safeUrl(run.appUrl)) links.push(`[Open in GetWCAG](${run.appUrl})`);
   if (safeUrl(context.runUrl)) links.push(`[Workflow run](${context.runUrl})`);
   if (links.length) lines.push(links.join(" | "));
 
@@ -120,8 +149,8 @@ function buildMarkdown({ run, result, failed, failOn, context }) {
 }
 
 function buildSkippedMarkdown(run) {
-  const lines = [MARKER, "### ⚠️ getWCAG: check skipped", "", text(run.message, 300)];
-  if (safeUrl(run.appUrl)) lines.push("", `[Upgrade or manage CI in getWCAG](${run.appUrl})`);
+  const lines = [MARKER, "### ⚠️ GetWCAG: check skipped", "", text(run.message, 300)];
+  if (safeUrl(run.appUrl)) lines.push("", `[Upgrade or manage CI in GetWCAG](${run.appUrl})`);
   return lines.join("\n");
 }
 

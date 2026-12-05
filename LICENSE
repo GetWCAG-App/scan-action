@@ -1,0 +1,24 @@
+getWCAG Source-Available License
+
+Copyright (c) 2026 getWCAG. All rights reserved.
+
+You may read, use and modify this software, and run it in your own
+continuous integration systems, only to use getWCAG services under an
+account you have with getWCAG.
+
+You may not, without written permission from getWCAG:
+
+- use this software, or any part of it, with any service other than getWCAG;
+- copy, sell, sublicense or distribute it, or a modified version of it,
+  except as needed to run it in your own systems as described above;
+- use it, or any part of it, to build a product or service that competes
+  with getWCAG.
+
+This license ends automatically if you break these terms.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL
+getWCAG BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN
+ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
+WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.

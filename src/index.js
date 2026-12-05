@@ -2,10 +2,11 @@ const { ConfigError, readConfig, shouldFail } = require("./config");
 const { readGithubContext } = require("./context");
 const { createApi, VERSION } = require("./api");
 const { startServer, waitForUrl } = require("./server");
-const { launchBrowser, scanPage, mapPool } = require("./scan");
-const { FINGERPRINT_VERSION } = require("./issueFingerprint");
+const { launchBrowser, scanPage, renderLinks, mapPool, RESULT_VERSION } = require("./scan");
+const { discoverPages } = require("./discover");
 const { buildMarkdown, buildSkippedMarkdown } = require("./report");
 const gh = require("./github");
+const { redactMessage } = require("./redact");
 
 const PAGE_CONCURRENCY = 3;
 
@@ -31,25 +32,27 @@ async function report(config, context, markdown) {
   }
 }
 
-async function scanAll(config, run, api) {
-  const browser = await launchBrowser(gh.log);
-  try {
-    await mapPool(run.allowedPages, PAGE_CONCURRENCY, async (path) => {
-      const url = `${config.baseUrl}${path}`;
-      const started = Date.now();
-      try {
-        const page = await scanPage(browser, url, { origin: config.origin, headers: config.headers });
-        await api.savePage(run.runId, { path, url, ...page });
-        gh.log(`Scanned ${path}: ${Object.keys(page.impacts).length} issues (${Date.now() - started} ms)`);
-      } catch (error) {
-        const message = String(error?.message || error).split("\n")[0].slice(0, 300);
-        gh.warning(`Couldn't scan ${path}: ${message}`);
-        await api.savePage(run.runId, { path, url, fingerprintVersion: FINGERPRINT_VERSION, error: message });
-      }
-    });
-  } finally {
-    await browser.close().catch(() => {});
-  }
+async function scanAll(config, run, api, getBrowser) {
+  const browser = await getBrowser();
+  await mapPool(run.allowedPages, PAGE_CONCURRENCY, async (path) => {
+    const url = `${config.baseUrl}${path}`;
+    const started = Date.now();
+    try {
+      const { elements, ...page } = await scanPage(browser, url, {
+        origin: config.origin,
+        headers: config.headers,
+        hideText: config.hideText,
+      });
+      await api.savePage(run.runId, { path, url, ...page });
+      gh.log(
+        `Scanned ${path}: ${elements} failing ${elements === 1 ? "element" : "elements"} (${Date.now() - started} ms)`,
+      );
+    } catch (error) {
+      const message = redactMessage(String(error?.message || error).split("\n")[0]).slice(0, 300);
+      gh.warning(`Couldn't scan ${path}: ${message}`);
+      await api.savePage(run.runId, { path, url, fingerprintVersion: RESULT_VERSION, error: message });
+    }
+  });
 }
 
 async function main() {
@@ -68,11 +71,11 @@ async function main() {
 
   if (!config.apiKey) {
     if (context.isFork) {
-      gh.notice("Skipped: pull requests from forks don't get repository secrets, so there's no getWCAG key.");
+      gh.notice("Skipped: pull requests from forks don't get repository secrets, so there's no GetWCAG key.");
       gh.setOutput("result", "skipped");
       return 0;
     }
-    gh.error("api-key is empty. Add your getWCAG CI key as a secret and pass it as api-key.");
+    gh.error("api-key is empty. Add your GetWCAG CI key as a secret and pass it as api-key.");
     gh.setOutput("result", "error");
     return 1;
   }
@@ -84,6 +87,9 @@ async function main() {
 
   const api = createApi({ apiUrl: config.apiUrl, apiKey: config.apiKey });
   let server = null;
+  // One browser for finding pages and checking them, started only when needed.
+  let browserPromise = null;
+  const getBrowser = () => (browserPromise ??= launchBrowser(gh.log));
 
   try {
     if (config.start) {
@@ -95,6 +101,33 @@ async function main() {
       await waitForUrl(config.waitFor, config.waitTimeoutMs, server);
     }
 
+    let pages = config.pages.length ? config.pages : ["/"];
+    let discovery = null;
+    if (config.discover) {
+      try {
+        const found = await discoverPages({
+          baseUrl: config.baseUrl,
+          headers: config.headers,
+          pinned: config.pages,
+          exclude: config.exclude,
+          perTemplate: config.perTemplate,
+          log: gh.log,
+          render: async (path) => {
+            const url = `${config.baseUrl}${path}`;
+            const page = await renderLinks(await getBrowser(), url, { origin: config.origin, headers: config.headers });
+            if (!page.ok) return page;
+            const { toPath } = require("./discover");
+            const base = new URL(`${config.baseUrl}/`);
+            return { ...page, finalPath: toPath(page.finalUrl, base) };
+          },
+        });
+        if (found.pages.length > 0) pages = found.pages;
+        discovery = found.summary;
+      } catch (error) {
+        gh.warning(`Couldn't find pages automatically, checking ${pages.join(", ")}: ${redactMessage(error.message)}`);
+      }
+    }
+
     let run = await api.startRun({
       commitSha: context.commitSha,
       branch: context.branch || "unknown",
@@ -102,12 +135,13 @@ async function main() {
       event: context.eventName.replace(/[^a-z_]/g, "_").slice(0, 40) || "push",
       prNumber: context.prNumber,
       repository: context.repository || undefined,
-      pages: config.pages,
-      actionVersion: VERSION,
+      pages,
+      actionVersion: `action/${VERSION}`,
+      fingerprintVersion: RESULT_VERSION,
     });
 
     if (run.skipped) {
-      gh.warning(`getWCAG check skipped: ${run.message}`);
+      gh.warning(`GetWCAG check skipped: ${run.message}`);
       await report(config, context, buildSkippedMarkdown(run));
       gh.setOutput("result", "skipped");
       return 0;
@@ -116,7 +150,7 @@ async function main() {
     gh.setOutput("run-id", run.runId);
     if (run.status !== "complete") {
       gh.log(`Checking ${run.allowedPages.length} pages on ${config.baseUrl}`);
-      await scanAll(config, run, api);
+      await scanAll(config, run, api, getBrowser);
       run = await api.completeRun(run.runId);
     } else {
       gh.log("This commit was already checked. Showing that result.");
@@ -124,7 +158,7 @@ async function main() {
 
     const result = run.result;
     const failed = shouldFail(result.newByImpact, config.failOn);
-    await report(config, context, buildMarkdown({ run, result, failed, failOn: config.failOn, context }));
+    await report(config, context, buildMarkdown({ run, result, failed, failOn: config.failOn, context, discovery }));
 
     gh.setOutput("new-issues", result.totals.new);
     gh.setOutput("fixed-issues", result.totals.fixed);
@@ -132,7 +166,7 @@ async function main() {
 
     if (failed) {
       gh.error(
-        `getWCAG found ${result.totals.new} new accessibility ${result.totals.new === 1 ? "issue" : "issues"} at ${config.failOn} level or worse.`,
+        `GetWCAG found ${result.totals.new} new accessibility ${result.totals.new === 1 ? "issue" : "issues"} at ${config.failOn} level or worse.`,
       );
       return 1;
     }
@@ -150,12 +184,13 @@ async function main() {
     // A setup problem on the customer's side (app didn't start, bad key) is theirs to fix.
     const theirs = [400, 401, 409].includes(error?.status) || /start command|didn't answer/.test(message);
     if (config.failOnError || theirs) {
-      gh.error(`getWCAG check couldn't finish: ${message}`);
+      gh.error(`GetWCAG check couldn't finish: ${message}`);
       return 1;
     }
-    gh.warning(`getWCAG check couldn't finish, so it isn't blocking this change: ${message}`);
+    gh.warning(`GetWCAG check couldn't finish, so it isn't blocking this change: ${message}`);
     return 0;
   } finally {
+    if (browserPromise) await browserPromise.then((browser) => browser.close()).catch(() => {});
     server?.stop();
   }
 }

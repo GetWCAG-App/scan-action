@@ -2,7 +2,12 @@ const { execFileSync } = require("child_process");
 const path = require("path");
 const { chromium } = require("playwright-core");
 const { AxeBuilder } = require("@axe-core/playwright");
-const { buildPageIssues, issueFingerprint } = require("./issueFingerprint");
+const { redactHtml, redactSelector, redactText } = require("./redact");
+
+// getWCAG decides which issues are the same (fingerprints v2): the action
+// sends cleaned axe results and nothing else.
+const RESULT_VERSION = "v2";
+const MAX_ELEMENTS_PER_PAGE = 2000;
 
 /**
  * Same rules and viewport as the getWCAG cloud scanner, so fingerprints
@@ -69,28 +74,96 @@ async function runAxe(page) {
 }
 
 /**
+ * What's sent to getWCAG for a page: each failing rule with its elements,
+ * cleaned of values, tokens, emails and long numbers. Identical elements are
+ * sent once with a count, worst impact first, at most 2,000 per page.
+ */
+function cleanResults(violations, { hideText = false } = {}) {
+  const ordered = [...violations].sort(
+    (a, b) => (IMPACT_RANK[b.impact] || 0) - (IMPACT_RANK[a.impact] || 0),
+  );
+  let elements = 0;
+  const out = [];
+  for (const violation of ordered) {
+    const nodes = new Map();
+    for (const node of violation.nodes) {
+      const html = redactHtml(String(node.html ?? "").slice(0, 4000), { hideText }).slice(0, 300);
+      const target = redactSelector([].concat(node.target ?? []).flat(Infinity).join(" ")).slice(0, 300);
+      const key = `${html}\u0000${target}`;
+      const existing = nodes.get(key);
+      if (existing) {
+        existing.count += 1;
+        continue;
+      }
+      if (elements >= MAX_ELEMENTS_PER_PAGE) continue;
+      elements += 1;
+      nodes.set(key, {
+        html,
+        target,
+        failureSummary: redactText(node.failureSummary).slice(0, 400),
+        count: 1,
+      });
+    }
+    if (nodes.size === 0) continue;
+    out.push({
+      id: violation.id,
+      impact: violation.impact || "minor",
+      help: violation.help,
+      helpUrl: violation.helpUrl,
+      tags: violation.tags,
+      nodes: [...nodes.values()],
+    });
+  }
+  return { violations: out, elements };
+}
+
+/**
+ * Opens a page in the browser and returns the links it shows, for sites that
+ * build their pages with JavaScript (their HTML alone has no links).
+ */
+async function renderLinks(browser, url, { origin, headers = {} } = {}) {
+  const context = await browser.newContext({ viewport: VIEWPORT });
+  try {
+    await sendHeadersToSiteOnly(context, origin, headers);
+    const page = await context.newPage();
+    const response = await page.goto(url, { waitUntil: "load", timeout: 30000 });
+    const status = response?.status() ?? 0;
+    if (status >= 400 || new URL(page.url()).origin !== origin) return { ok: false };
+    await page.waitForLoadState("networkidle", { timeout: 4000 }).catch(() => {});
+    const links = await page.evaluate(() =>
+      Array.from(document.querySelectorAll("a[href]"), (a) => a.href).slice(0, 2000),
+    );
+    return { ok: true, finalUrl: page.url(), links };
+  } catch {
+    return { ok: false };
+  } finally {
+    await context.close().catch(() => {});
+  }
+}
+
+/** Extra headers (like a preview bypass secret) go to the site itself, never to third parties. */
+async function sendHeadersToSiteOnly(context, origin, headers) {
+  if (Object.keys(headers).length === 0) return;
+  await context.route("**/*", (route) => {
+    const request = route.request();
+    let sameOrigin = false;
+    try {
+      sameOrigin = new URL(request.url()).origin === origin;
+    } catch {
+      sameOrigin = false;
+    }
+    return sameOrigin ? route.continue({ headers: { ...request.headers(), ...headers } }) : route.continue();
+  });
+}
+
+/**
  * Scans one page and returns what the API needs: every fingerprint with its
  * impact, plus details for the top issues.
  */
-async function scanPage(browser, url, { origin, headers = {} } = {}) {
+async function scanPage(browser, url, { origin, headers = {}, hideText = false } = {}) {
   const context = await browser.newContext({ viewport: VIEWPORT });
   try {
-    if (Object.keys(headers).length > 0) {
-      // Extra headers (like a preview bypass secret) only go to the site itself,
-      // never to analytics, CDNs or other third parties the page loads.
-      await context.route("**/*", (route) => {
-        const request = route.request();
-        let sameOrigin = false;
-        try {
-          sameOrigin = new URL(request.url()).origin === origin;
-        } catch {
-          sameOrigin = false;
-        }
-        return sameOrigin
-          ? route.continue({ headers: { ...request.headers(), ...headers } })
-          : route.continue();
-      });
-    }
+    await sendHeadersToSiteOnly(context, origin, headers);
 
     const page = await context.newPage();
     const response = await page.goto(url, { waitUntil: "load", timeout: NAVIGATION_TIMEOUT_MS });
@@ -114,21 +187,7 @@ async function scanPage(browser, url, { origin, headers = {} } = {}) {
       })),
     };
 
-    const impacts = {};
-    for (const violation of report.violationsByCategory) {
-      const impact = violation.impact || "minor";
-      for (const node of violation.nodes) {
-        const key = issueFingerprint(violation.id, node);
-        if ((IMPACT_RANK[impact] || 0) > (IMPACT_RANK[impacts[key]] || 0)) impacts[key] = impact;
-      }
-    }
-
-    const pageIssues = buildPageIssues(report, url);
-    return {
-      fingerprintVersion: pageIssues.fingerprintVersion,
-      impacts,
-      issues: pageIssues.issues.map(({ nodeIndexes, category, ...issue }) => issue),
-    };
+    return { fingerprintVersion: RESULT_VERSION, ...cleanResults(report.violationsByCategory, { hideText }) };
   } finally {
     await context.close().catch(() => {});
   }
@@ -148,4 +207,4 @@ async function mapPool(items, limit, fn) {
   return results;
 }
 
-module.exports = { launchBrowser, scanPage, mapPool, AXE_WCAG_TAGS };
+module.exports = { launchBrowser, scanPage, renderLinks, mapPool, cleanResults, AXE_WCAG_TAGS, RESULT_VERSION };

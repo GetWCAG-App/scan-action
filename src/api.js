@@ -1,4 +1,8 @@
+const zlib = require("zlib");
 const VERSION = require("../package.json").version;
+
+// Larger uploads are gzipped: HTML snippets compress 5 to 10 times.
+const COMPRESS_FROM_BYTES = 32 * 1024;
 
 class ApiError extends Error {
   constructor(message, status) {
@@ -17,14 +21,17 @@ function createApi({ apiUrl, apiKey, timeoutMs = 30000, retries = 3 }) {
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), timeoutMs);
       try {
+        const json = body === undefined ? undefined : JSON.stringify(body);
+        const compress = json !== undefined && json.length >= COMPRESS_FROM_BYTES;
         const response = await fetch(`${apiUrl}${path}`, {
           method,
           headers: {
             authorization: `Bearer ${apiKey}`,
             "content-type": "application/json",
+            ...(compress ? { "content-encoding": "gzip" } : {}),
             "user-agent": `getwcag-scan-action/${VERSION}`,
           },
-          body: body === undefined ? undefined : JSON.stringify(body),
+          body: compress ? zlib.gzipSync(json) : json,
           signal: controller.signal,
         });
         const text = await response.text();
@@ -37,7 +44,7 @@ function createApi({ apiUrl, apiKey, timeoutMs = 30000, retries = 3 }) {
 
         if (response.ok) return data;
 
-        const message = data.msg || data.error || `getWCAG API returned ${response.status}`;
+        const message = data.msg || data.error || `GetWCAG API returned ${response.status}`;
         const retryable = response.status === 429 || response.status >= 500;
         if (!retryable || attempt === retries) throw new ApiError(message, response.status);
 
@@ -54,7 +61,7 @@ function createApi({ apiUrl, apiKey, timeoutMs = 30000, retries = 3 }) {
       }
     }
     throw new ApiError(
-      `Couldn't reach getWCAG (${lastError?.name === "AbortError" ? "timed out" : lastError?.message || "network error"})`,
+      `Couldn't reach GetWCAG (${lastError?.name === "AbortError" ? "timed out" : lastError?.message || "network error"})`,
       0,
     );
   }

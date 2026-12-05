@@ -1,18 +1,34 @@
-name: getWCAG accessibility check
+name: GetWCAG accessibility check
 description: Scan your pages for WCAG issues on every pull request. Fails only on new issues.
-author: getWCAG
+author: GetWCAG
 branding:
   icon: check-circle
   color: blue
 
 inputs:
   api-key:
-    description: Project CI key from getWCAG (the project's CI checks tab). Store it as a secret.
+    description: Project CI key from GetWCAG (the project's CI checks tab). Store it as a secret.
     required: true
   pages:
-    description: Page paths to check, one per line or comma separated, like "/, /pricing".
+    description: Pages that are always checked, one per line or comma separated, like "/checkout, /signup". With discover on, the action finds the other pages itself.
     required: false
-    default: /
+    default: ""
+  discover:
+    description: Find pages automatically from the sitemap, or by following links from the home page, and check a couple of each kind of page. Set to false to check only the pages you list.
+    required: false
+    default: "true"
+  exclude:
+    description: Paths never to check, like "/admin, /preview". A * works as a wildcard.
+    required: false
+    default: ""
+  hide-text:
+    description: Leave all page text and free-text attributes out of the snippets sent to GetWCAG and shown in pull requests. For pages with personal data.
+    required: false
+    default: "false"
+  per-template:
+    description: How many pages of each kind (like /product/*) to check when discovering. 1 to 10.
+    required: false
+    default: "2"
   url:
     description: Base URL to scan, like a staging or preview URL. Leave empty when you use start.
     required: false
@@ -42,7 +58,7 @@ inputs:
     required: false
     default: "true"
   fail-on-error:
-    description: Fail the check when getWCAG can't finish (for example the API is down). By default it only warns.
+    description: Fail the check when GetWCAG can't finish (for example the API is down). By default it only warns.
     required: false
     default: "false"
   github-token:
@@ -50,7 +66,7 @@ inputs:
     required: false
     default: ${{ github.token }}
   api-url:
-    description: getWCAG API URL.
+    description: GetWCAG API URL.
     required: false
     default: https://api.getwcag.com
 
@@ -59,7 +75,7 @@ outputs:
     description: passed, failed, skipped or error
     value: ${{ steps.scan.outputs.result }}
   run-id:
-    description: getWCAG CI run id
+    description: GetWCAG CI run id
     value: ${{ steps.scan.outputs.run-id }}
   new-issues:
     description: Number of new issues
@@ -71,7 +87,7 @@ outputs:
 runs:
   using: composite
   steps:
-    - name: Install getWCAG scanner
+    - name: Install GetWCAG scanner
       shell: bash
       env:
         PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: "1"
@@ -84,6 +100,10 @@ runs:
       env:
         GETWCAG_API_KEY: ${{ inputs.api-key }}
         GETWCAG_PAGES: ${{ inputs.pages }}
+        GETWCAG_DISCOVER: ${{ inputs.discover }}
+        GETWCAG_EXCLUDE: ${{ inputs.exclude }}
+        GETWCAG_PER_TEMPLATE: ${{ inputs.per-template }}
+        GETWCAG_HIDE_TEXT: ${{ inputs.hide-text }}
         GETWCAG_URL: ${{ inputs.url }}
         GETWCAG_START: ${{ inputs.start }}
         GETWCAG_WAIT_FOR: ${{ inputs.wait-for }}

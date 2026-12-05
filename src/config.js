@@ -11,7 +11,7 @@ function parsePages(raw) {
     .map((page) => page.trim())
     .filter(Boolean)
     .map((page) => (page.startsWith("/") ? page : `/${page}`));
-  return [...new Set(pages.length ? pages : ["/"])];
+  return [...new Set(pages)];
 }
 
 /** "Name: value" lines -> { name: value }. Values can contain ":". */
@@ -42,6 +42,24 @@ function parseHttpUrl(value, name) {
   return url;
 }
 
+function parsePerTemplate(raw) {
+  const value = Number(String(raw ?? "").trim() || 2);
+  if (!Number.isInteger(value) || value < 1 || value > 10) {
+    throw new ConfigError("per-template must be a whole number from 1 to 10");
+  }
+  return value;
+}
+
+/** The key may only travel over HTTPS. Plain HTTP is allowed for a local test API only. */
+function parseApiUrl(value) {
+  const url = parseHttpUrl(value, "api-url");
+  const local = ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname);
+  if (url.username || url.password || (url.protocol !== "https:" && !local)) {
+    throw new ConfigError("api-url must use https, so your key isn't sent unencrypted.");
+  }
+  return url;
+}
+
 function readConfig(env = process.env) {
   const failOn = String(env.GETWCAG_FAIL_ON || "serious").trim().toLowerCase();
   if (!FAIL_ON_VALUES.includes(failOn)) {
@@ -66,10 +84,17 @@ function readConfig(env = process.env) {
 
   return {
     apiKey: String(env.GETWCAG_API_KEY || "").trim(),
-    apiUrl: parseHttpUrl(env.GETWCAG_API_URL || "https://api.getwcag.com", "api-url")
+    apiUrl: parseApiUrl(env.GETWCAG_API_URL || "https://api.getwcag.com")
       .toString()
       .replace(/\/$/, ""),
+    // Pinned pages are always checked. With discover on (the default), the
+    // action finds the rest itself; with it off and nothing pinned, just "/".
     pages: parsePages(env.GETWCAG_PAGES),
+    discover: !["false", "0", "no", "off"].includes(String(env.GETWCAG_DISCOVER ?? "true").trim().toLowerCase()),
+    exclude: parsePages(env.GETWCAG_EXCLUDE),
+    perTemplate: parsePerTemplate(env.GETWCAG_PER_TEMPLATE),
+    // Leave all page text out of what's sent, for pages with personal data.
+    hideText: ["true", "1", "yes", "on"].includes(String(env.GETWCAG_HIDE_TEXT ?? "").trim().toLowerCase()),
     // Base URL without a trailing slash, so sites under a sub path work: https://x.com/app + /pricing
     baseUrl: base.toString().replace(/\/$/, ""),
     origin: base.origin,
