@@ -7,7 +7,7 @@ branding:
 
 inputs:
   api-key:
-    description: Project CI key from getWCAG (Project settings > CI). Store it as a secret.
+    description: Project CI key from getWCAG (the project's CI checks tab). Store it as a secret.
     required: true
   pages:
     description: Page paths to check, one per line or comma separated, like "/, /pricing".
@@ -34,7 +34,7 @@ inputs:
     required: false
     default: serious
   headers:
-    description: Extra request headers, one "Name: value" per line, like a Vercel protection bypass. Sent only to the scanned site.
+    description: 'Extra request headers, one "Name: value" per line, like a Vercel protection bypass. Sent only to the scanned site.'
     required: false
     default: ""
   comment:
