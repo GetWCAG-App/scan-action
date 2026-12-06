@@ -22,8 +22,13 @@ function readGithubContext(env = process.env) {
     pr && pr.head?.repo?.full_name && pr.head.repo.full_name !== repository,
   );
 
+  // A short label for the run in GetWCAG: the pull request's title, or the
+  // first line of the pushed commit's message.
+  const title = String(pr?.title || event.head_commit?.message || "").split("\n")[0].trim().slice(0, 200);
+
   return {
     eventName,
+    title,
     commitSha,
     branch,
     defaultBranch: event.repository?.default_branch || "",

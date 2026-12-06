@@ -6,7 +6,7 @@ const { launchBrowser, scanPage, renderLinks, mapPool, RESULT_VERSION } = requir
 const { discoverPages } = require("./discover");
 const { buildMarkdown, buildSkippedMarkdown, setsBaseline } = require("./report");
 const gh = require("./github");
-const { redactMessage } = require("./redact");
+const { redactMessage, redactText } = require("./redact");
 
 const PAGE_CONCURRENCY = 3;
 
@@ -142,6 +142,8 @@ async function main() {
       event: context.eventName.replace(/[^a-z_]/g, "_").slice(0, 40) || "push",
       prNumber: context.prNumber,
       repository: context.repository || undefined,
+      // Cleaned like everything else that's sent: no emails, tokens or long numbers.
+      title: context.title ? redactText(context.title).slice(0, 120) : undefined,
       pages,
       actionVersion: `action/${VERSION}`,
       fingerprintVersion: RESULT_VERSION,

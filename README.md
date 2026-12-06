@@ -124,7 +124,7 @@ GitHub always runs schedules on your default branch, so this only refreshes the 
 
 ## Data and privacy
 
-**What's sent to GetWCAG**, for each page: its path, and for each failing accessibility rule a short snippet of the failing elements (at most 300 characters each), their CSS selectors and axe's explanation. GetWCAG uses these to decide which issues are the same as before and stores the results.
+**What's sent to GetWCAG**: the repository, branch, commit and pull request number, and the pull request's title or the commit message's first line, to label the run. For each page: its path, and for each failing accessibility rule a short snippet of the failing elements (at most 300 characters each), their CSS selectors and axe's explanation. GetWCAG uses these to decide which issues are the same as before and stores the results.
 
 **Removed on your CI machine before anything is sent:**
 
