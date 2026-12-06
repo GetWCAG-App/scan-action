@@ -67,6 +67,7 @@ function createApi({ apiUrl, apiKey, timeoutMs = 30000, retries = 3 }) {
   }
 
   return {
+    getConfig: () => request("GET", "/ci/v1/config"),
     startRun: (body) => request("POST", "/ci/v1/runs", body),
     savePage: (runId, body) => request("PUT", `/ci/v1/runs/${runId}/pages`, body),
     completeRun: (runId) => request("POST", `/ci/v1/runs/${runId}/complete`, {}),

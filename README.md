@@ -46,7 +46,8 @@ jobs:
           api-key: ${{ secrets.GETWCAG_API_KEY }}
           start: npm start
           wait-for: http://localhost:3000
-          pages: /checkout, /signup # optional: always check these
+          # Pages are found automatically. Optional: always check these too
+          # pages: /checkout, /signup
 ```
 
 That's all: the action finds your pages itself. See [How pages are chosen](#how-pages-are-chosen).
@@ -92,6 +93,8 @@ It only makes plain page requests to your own site. It never follows links that 
 Leave out elements you can't change, like a third-party cookie banner or chat widget, with `ignore: "#cookie-banner, .chat-widget"`. The pull request comment lists what was ignored.
 
 Pin the pages that matter most with `pages`: they're always checked first. Leave pages out with `exclude`, or set `discover: false` to check only the pages you list.
+
+People without access to the repository can do the same in GetWCAG: open the project's **CI checks** tab, then **Settings**, and fill in **Always check** and **Never check**. Those lists apply on the next run, together with `pages` and `exclude` in the workflow. A page on either never list is never checked, and the pull request comment says when lists from GetWCAG were used.
 
 Pages behind a login can't be found this way. You can pass headers, like a token for a preview environment. An npm package for Playwright, to check signed-in pages from your end-to-end tests, is coming next.
 

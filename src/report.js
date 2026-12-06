@@ -101,7 +101,16 @@ function ignoredLine(ignored) {
   return `Ignored by your settings: ${list}${more}${counts}.`;
 }
 
-function buildMarkdown({ run, result, failed, failOn, context, discovery = null, ignored = null }) {
+/** "Page lists set in GetWCAG: 2 pages always checked, 1 never checked." */
+function appListsLine(fromApp) {
+  if (!fromApp || (!fromApp.always && !fromApp.never)) return null;
+  const parts = [];
+  if (fromApp.always) parts.push(`${plural(fromApp.always, "page", "pages")} always checked`);
+  if (fromApp.never) parts.push(`${plural(fromApp.never, "path", "paths")} never checked`);
+  return `Page lists set in GetWCAG: ${parts.join(", ")}.`;
+}
+
+function buildMarkdown({ run, result, failed, failOn, context, discovery = null, ignored = null, fromApp = null }) {
   const lines = [MARKER];
   const icon = failed ? "❌" : result.totals.new > 0 ? "⚠️" : "✅";
   lines.push(`### ${icon} ${headline(run, result, failed)}`, "");
@@ -133,6 +142,8 @@ function buildMarkdown({ run, result, failed, failOn, context, discovery = null,
 
   const pagesLine = discoveryLine(run, discovery);
   if (pagesLine) lines.push(pagesLine, "");
+  const appLine = appListsLine(fromApp);
+  if (appLine) lines.push(appLine, "");
   const ignoreLine = ignoredLine(ignored);
   if (ignoreLine) lines.push(ignoreLine, "");
 

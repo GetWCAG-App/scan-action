@@ -1,6 +1,7 @@
 const { ConfigError, readConfig, shouldFail } = require("./config");
 const { readGithubContext } = require("./context");
 const { createApi, VERSION } = require("./api");
+const { mergePageLists } = require("./pagelists");
 const { startServer, waitForUrl } = require("./server");
 const { launchBrowser, scanPage, renderLinks, mapPool, RESULT_VERSION } = require("./scan");
 const { discoverPages } = require("./discover");
@@ -92,6 +93,28 @@ async function main() {
   }
 
   const api = createApi({ apiUrl: config.apiUrl, apiKey: config.apiKey });
+
+  // Page lists set in GetWCAG. Asked for first, so a wrong key stops the job
+  // before the app is started.
+  let fromApp = { always: 0, never: 0 };
+  try {
+    const merged = mergePageLists(config, await api.getConfig());
+    config.pages = merged.pages;
+    config.exclude = merged.exclude;
+    fromApp = merged.fromApp;
+    if (fromApp.always || fromApp.never) {
+      gh.log(
+        `Page lists from GetWCAG: ${fromApp.always} always checked, ${fromApp.never} never checked.`,
+      );
+    }
+  } catch (error) {
+    if (error.status === 401 || error.status === 403) {
+      gh.error(`GetWCAG didn't accept the key: ${redactMessage(error.message)}. Check the api-key secret.`);
+      gh.setOutput("result", "error");
+      return 1;
+    }
+    gh.warning(`Couldn't read the page lists from GetWCAG, continuing without them: ${redactMessage(error.message)}`);
+  }
   let server = null;
   // One browser for finding pages and checking them, started only when needed.
   let browserPromise = null;
@@ -182,7 +205,11 @@ async function main() {
         }
       : null;
     const failed = shouldFail(result.newByImpact, config.failOn);
-    await report(config, context, buildMarkdown({ run, result, failed, failOn: config.failOn, context, discovery, ignored }));
+    await report(
+      config,
+      context,
+      buildMarkdown({ run, result, failed, failOn: config.failOn, context, discovery, ignored, fromApp }),
+    );
 
     gh.setOutput("new-issues", result.totals.new);
     gh.setOutput("fixed-issues", result.totals.fixed);

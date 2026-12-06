@@ -10,7 +10,7 @@ inputs:
     description: Project CI key from GetWCAG (the project's CI checks tab). Store it as a secret.
     required: true
   pages:
-    description: Pages that are always checked, one per line or comma separated, like "/checkout, /signup". With discover on, the action finds the other pages itself.
+    description: Pages that are always checked, one per line or comma separated, like "/checkout, /signup". With discover on, the action finds the other pages itself. Pages on the project's Always check list in GetWCAG are added.
     required: false
     default: ""
   discover:
@@ -18,7 +18,7 @@ inputs:
     required: false
     default: "true"
   exclude:
-    description: Paths never to check, like "/admin, /preview". A * works as a wildcard.
+    description: Paths never to check, like "/admin, /preview". A * works as a wildcard. Paths on the project's Never check list in GetWCAG are added.
     required: false
     default: ""
   ignore:
