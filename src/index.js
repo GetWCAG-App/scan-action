@@ -32,17 +32,23 @@ async function report(config, context, markdown) {
   }
 }
 
-async function scanAll(config, run, api, getBrowser) {
+async function scanAll(config, run, api, getBrowser, stats) {
   const browser = await getBrowser();
   await mapPool(run.allowedPages, PAGE_CONCURRENCY, async (path) => {
     const url = `${config.baseUrl}${path}`;
     const started = Date.now();
     try {
-      const { elements, ...page } = await scanPage(browser, url, {
+      const { elements, ignored, ...page } = await scanPage(browser, url, {
         origin: config.origin,
         headers: config.headers,
         hideText: config.hideText,
+        ignore: config.ignore,
       });
+      if (ignored) {
+        stats.ignoredElements += ignored.elements;
+        if (ignored.elements > 0) stats.ignoredPages += 1;
+        for (const selector of ignored.invalid) stats.invalidIgnore.add(selector);
+      }
       await api.savePage(run.runId, { path, url, ...page });
       gh.log(
         `Scanned ${path}: ${elements} failing ${elements === 1 ? "element" : "elements"} (${Date.now() - started} ms)`,
@@ -128,6 +134,7 @@ async function main() {
       }
     }
 
+    const ignoreStats = { ignoredElements: 0, ignoredPages: 0, invalidIgnore: new Set(), scanned: false };
     let run = await api.startRun({
       commitSha: context.commitSha,
       branch: context.branch || "unknown",
@@ -152,15 +159,28 @@ async function main() {
     gh.setOutput("run-id", run.runId);
     if (run.status !== "complete") {
       gh.log(`Checking ${run.allowedPages.length} pages on ${config.baseUrl}`);
-      await scanAll(config, run, api, getBrowser);
+      ignoreStats.scanned = true;
+      await scanAll(config, run, api, getBrowser, ignoreStats);
+      for (const selector of ignoreStats.invalidIgnore) {
+        gh.warning(`ignore: "${selector}" isn't a valid CSS selector, so it was left out.`);
+      }
       run = await api.completeRun(run.runId);
     } else {
       gh.log('This commit was already checked. Showing that result. Use "Re-run jobs" in GitHub to check it again.');
     }
 
     const result = run.result;
+    const ignored = config.ignore.length
+      ? {
+          selectors: config.ignore.filter((sel) => !ignoreStats.invalidIgnore.has(sel)),
+          elements: ignoreStats.ignoredElements,
+          pages: ignoreStats.ignoredPages,
+          // A reused result wasn't scanned now, so there are no counts to show.
+          counted: ignoreStats.scanned,
+        }
+      : null;
     const failed = shouldFail(result.newByImpact, config.failOn);
-    await report(config, context, buildMarkdown({ run, result, failed, failOn: config.failOn, context, discovery }));
+    await report(config, context, buildMarkdown({ run, result, failed, failOn: config.failOn, context, discovery, ignored }));
 
     gh.setOutput("new-issues", result.totals.new);
     gh.setOutput("fixed-issues", result.totals.fixed);

@@ -14,6 +14,41 @@ function parsePages(raw) {
   return [...new Set(pages)];
 }
 
+const MAX_IGNORE = 30;
+
+/**
+ * "#cookie, .chat" or one per line -> ["#cookie", ".chat"]. Commas inside
+ * (), [] or quotes belong to the selector, like :is(a, b) or [data-x="a,b"].
+ */
+function parseIgnore(raw) {
+  const selectors = [];
+  for (const line of String(raw ?? "").split("\n")) {
+    let depth = 0;
+    let quote = null;
+    let current = "";
+    for (const ch of line) {
+      if (quote) {
+        if (ch === quote) quote = null;
+      } else if (ch === '"' || ch === "'") quote = ch;
+      else if (ch === "(" || ch === "[") depth++;
+      else if (ch === ")" || ch === "]") depth = Math.max(0, depth - 1);
+      else if (ch === "," && depth === 0) {
+        selectors.push(current);
+        current = "";
+        continue;
+      }
+      current += ch;
+    }
+    selectors.push(current);
+  }
+  const clean = [...new Set(selectors.map((s) => s.trim()).filter(Boolean))];
+  if (clean.length > MAX_IGNORE) throw new ConfigError(`ignore can list up to ${MAX_IGNORE} selectors`);
+  for (const selector of clean) {
+    if (selector.length > 300) throw new ConfigError(`ignore: "${selector.slice(0, 40)}…" is too long`);
+  }
+  return clean;
+}
+
 /** "Name: value" lines -> { name: value }. Values can contain ":". */
 function parseHeaders(raw) {
   const headers = {};
@@ -92,6 +127,8 @@ function readConfig(env = process.env) {
     pages: parsePages(env.GETWCAG_PAGES),
     discover: !["false", "0", "no", "off"].includes(String(env.GETWCAG_DISCOVER ?? "true").trim().toLowerCase()),
     exclude: parsePages(env.GETWCAG_EXCLUDE),
+    // Elements never checked, like a third-party cookie banner or chat widget.
+    ignore: parseIgnore(env.GETWCAG_IGNORE),
     perTemplate: parsePerTemplate(env.GETWCAG_PER_TEMPLATE),
     // Leave all page text out of what's sent, for pages with personal data.
     hideText: ["true", "1", "yes", "on"].includes(String(env.GETWCAG_HIDE_TEXT ?? "").trim().toLowerCase()),
@@ -118,4 +155,4 @@ function shouldFail(newByImpact, failOn) {
   );
 }
 
-module.exports = { ConfigError, readConfig, parsePages, parseHeaders, shouldFail, IMPACT_RANK };
+module.exports = { ConfigError, readConfig, parsePages, parseHeaders, parseIgnore, shouldFail, IMPACT_RANK };

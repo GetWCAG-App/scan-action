@@ -57,11 +57,12 @@ const isTransient = (error) =>
     error?.message || "",
   );
 
-async function runAxe(page) {
+async function runAxe(page, ignore = []) {
   let lastError;
   for (let attempt = 0; attempt < 3; attempt++) {
     try {
       const builder = new AxeBuilder({ page }).withTags(AXE_WCAG_TAGS).options(AXE_OPTIONS);
+      for (const selector of ignore) builder.exclude(selector);
       return await withTimeout(builder.analyze(), AXE_TIMEOUT_MS, "Accessibility check timed out");
     } catch (error) {
       lastError = error;
@@ -160,7 +161,29 @@ async function sendHeadersToSiteOnly(context, origin, headers) {
  * Scans one page and returns what the API needs: every fingerprint with its
  * impact, plus details for the top issues.
  */
-async function scanPage(browser, url, { origin, headers = {}, hideText = false } = {}) {
+/**
+ * How many elements each ignore selector matches on the page. A selector the
+ * browser can't parse is reported, not used: axe would fail the whole page.
+ */
+async function countIgnored(page, ignore) {
+  if (!ignore.length) return { valid: [], invalid: [], elements: 0 };
+  const counts = await page.evaluate((selectors) =>
+    selectors.map((s) => {
+      try {
+        return document.querySelectorAll(s).length;
+      } catch {
+        return -1;
+      }
+    }),
+  ignore);
+  return {
+    valid: ignore.filter((_, i) => counts[i] >= 0),
+    invalid: ignore.filter((_, i) => counts[i] < 0),
+    elements: counts.filter((n) => n > 0).reduce((sum, n) => sum + n, 0),
+  };
+}
+
+async function scanPage(browser, url, { origin, headers = {}, hideText = false, ignore = [] } = {}) {
   const context = await browser.newContext({ viewport: VIEWPORT });
   try {
     await sendHeadersToSiteOnly(context, origin, headers);
@@ -171,7 +194,8 @@ async function scanPage(browser, url, { origin, headers = {}, hideText = false }
     if (status >= 400) throw new Error(`The page answered with HTTP ${status}`);
     await page.waitForLoadState("networkidle", { timeout: 5000 }).catch(() => {});
 
-    const results = await runAxe(page);
+    const ignored = await countIgnored(page, ignore);
+    const results = await runAxe(page, ignored.valid);
     const report = {
       violationsByCategory: results.violations.map((violation) => ({
         id: violation.id,
@@ -187,7 +211,11 @@ async function scanPage(browser, url, { origin, headers = {}, hideText = false }
       })),
     };
 
-    return { fingerprintVersion: RESULT_VERSION, ...cleanResults(report.violationsByCategory, { hideText }) };
+    return {
+      fingerprintVersion: RESULT_VERSION,
+      ...cleanResults(report.violationsByCategory, { hideText }),
+      ignored: { elements: ignored.elements, invalid: ignored.invalid },
+    };
   } finally {
     await context.close().catch(() => {});
   }

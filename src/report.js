@@ -88,7 +88,20 @@ function discoveryLine(run, discovery) {
   )}${pinned}.`;
 }
 
-function buildMarkdown({ run, result, failed, failOn, context, discovery = null }) {
+/** "Ignored by your settings: #cookie, .chat (4 elements on 2 pages)". */
+function ignoredLine(ignored) {
+  if (!ignored || ignored.selectors.length === 0) return null;
+  const list = ignored.selectors.slice(0, 8).map((sel) => code(sel, 60)).join(", ");
+  const more = ignored.selectors.length > 8 ? ` and ${ignored.selectors.length - 8} more` : "";
+  const counts = ignored.counted
+    ? ignored.elements > 0
+      ? ` (${plural(ignored.elements, "element", "elements")} on ${plural(ignored.pages, "page", "pages")})`
+      : " (not found on the pages checked)"
+    : "";
+  return `Ignored by your settings: ${list}${more}${counts}.`;
+}
+
+function buildMarkdown({ run, result, failed, failOn, context, discovery = null, ignored = null }) {
   const lines = [MARKER];
   const icon = failed ? "❌" : result.totals.new > 0 ? "⚠️" : "✅";
   lines.push(`### ${icon} ${headline(run, result, failed)}`, "");
@@ -120,6 +133,8 @@ function buildMarkdown({ run, result, failed, failOn, context, discovery = null 
 
   const pagesLine = discoveryLine(run, discovery);
   if (pagesLine) lines.push(pagesLine, "");
+  const ignoreLine = ignoredLine(ignored);
+  if (ignoreLine) lines.push(ignoreLine, "");
 
   if (result.newIssues.length > 0) {
     lines.push("**New issues**", "", "| Impact | Issue | Pages | Element |", "| --- | --- | --- | --- |");

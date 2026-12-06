@@ -21,6 +21,10 @@ inputs:
     description: Paths never to check, like "/admin, /preview". A * works as a wildcard.
     required: false
     default: ""
+  ignore:
+    description: 'Elements never to check, as CSS selectors, like "#cookie-banner, .chat-widget". For third-party code you can''t change. Everything inside them is skipped too.'
+    required: false
+    default: ""
   hide-text:
     description: Leave all page text and free-text attributes out of the snippets sent to GetWCAG and shown in pull requests. For pages with personal data.
     required: false
@@ -104,6 +108,7 @@ runs:
         GETWCAG_EXCLUDE: ${{ inputs.exclude }}
         GETWCAG_PER_TEMPLATE: ${{ inputs.per-template }}
         GETWCAG_HIDE_TEXT: ${{ inputs.hide-text }}
+        GETWCAG_IGNORE: ${{ inputs.ignore }}
         GETWCAG_URL: ${{ inputs.url }}
         GETWCAG_START: ${{ inputs.start }}
         GETWCAG_WAIT_FOR: ${{ inputs.wait-for }}
