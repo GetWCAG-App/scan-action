@@ -1,4 +1,4 @@
-name: GetWCAG accessibility check
+name: GetWCAG CI/CD Accessibility Checker
 description: Scan your pages for WCAG issues on every pull request. Fails only on new issues.
 author: GetWCAG
 branding:
